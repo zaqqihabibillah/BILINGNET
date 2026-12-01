@@ -30,7 +30,7 @@ const { useState, useEffect, useMemo } = React;
 
         function App() {
             const [activeTab, setActiveTab] = useState("dashboard"); // dashboard, pelanggan, pengeluaran
-            const [bulanAktif, setBulanAktif] = useState("November 2026");
+            const [bulanAktif, setBulanAktif] = useState("Desember 2026");
             const [pelanggan, setPelanggan] = useState([]);
             const [searchPelanggan, setSearchPelanggan] = useState("");
             const [pengeluaran, setPengeluaran] = useState([]);
@@ -548,18 +548,28 @@ const handleDownloadPDF = () => {
                     </div>
 
                     {/* Pilih Bulan */}
+                   {/* Pilih Bulan */}
                     <div className="bg-slate-950 px-4 py-2 flex items-center justify-between border-b border-slate-800 text-xs">
                         <span className="text-slate-400 font-medium">Bulan Aktif:</span>
-                        <select 
-                            value={bulanAktif} 
+
+                        <select
+                            value={bulanAktif}
                             onChange={(e) => setBulanAktif(e.target.value)}
                             className="bg-slate-900 text-blue-400 font-semibold border border-slate-700 rounded-lg px-2.5 py-1 focus:outline-none"
                         >
-                            <option value="Oktober 2026">Oktober 2026</option>
-                            <option value="November 2026">November 2026</option>
                             <option value="Desember 2026">Desember 2026</option>
                             <option value="Januari 2027">Januari 2027</option>
                             <option value="Februari 2027">Februari 2027</option>
+                            <option value="Maret 2027">Maret 2027</option>
+                            <option value="April 2027">April 2027</option>
+                            <option value="Mei 2027">Mei 2027</option>
+                            <option value="Juni 2027">Juni 2027</option>
+                            <option value="Juli 2027">Juli 2027</option>
+                            <option value="Agustus 2027">Agustus 2027</option>
+                            <option value="September 2027">September 2027</option>
+                            <option value="Oktober 2027">Oktober 2027</option>
+                            <option value="November 2027">November 2027</option>
+                            <option value="Desember 2027">Desember 2027</option>
                         </select>
                     </div>
 
