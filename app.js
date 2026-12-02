@@ -31,6 +31,7 @@ const { useState, useEffect, useMemo } = React;
         function App() {
             const [tanggalSekarang, setTanggalSekarang] = useState(new Date());
             const [activeTab, setActiveTab] = useState("dashboard"); // dashboard, pelanggan, pengeluaran
+                const [bulanAktif, setBulanAktif] = useState("Desember 2026");
             const [filterJatuhTempo, setFilterJatuhTempo] = useState("semua");
             const [pelanggan, setPelanggan] = useState([]);
             const [searchPelanggan, setSearchPelanggan] = useState("");
