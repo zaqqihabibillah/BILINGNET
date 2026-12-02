@@ -21,6 +21,79 @@ const { useState, useEffect, useMemo } = React;
             console.error("Firebase init error:", e);
         }
 
+            // MIGRASI JATUH TEMPO LAMA: 20 MENJADI 27
+            async function perbaikiJatuhTempo20Ke27() {
+                if (!db) {
+                    alert("Firebase belum terhubung.");
+                    return;
+                }
+
+                const yakin = confirm(
+                    "Semua pelanggan dengan jatuh tempo 20 akan diubah menjadi 27. Lanjutkan?"
+                );
+
+                if (!yakin) return;
+
+                try {
+                    const daftarKoleksi = [
+                        "customers",
+                        "customerProfiles",
+                        "customerBills"
+                    ];
+
+                    let totalDiubah = 0;
+
+                    for (const namaKoleksi of daftarKoleksi) {
+                        const koleksi = db.collection(namaKoleksi);
+
+                        const [hasilString, hasilAngka] = await Promise.all([
+                            koleksi.where("jatuhTempo", "==", "20").get(),
+                            koleksi.where("jatuhTempo", "==", 20).get()
+                        ]);
+
+                        const dokumenUnik = new Map();
+
+                        hasilString.docs.forEach(doc => {
+                            dokumenUnik.set(doc.id, doc);
+                        });
+
+                        hasilAngka.docs.forEach(doc => {
+                            dokumenUnik.set(doc.id, doc);
+                        });
+
+                        const daftarDokumen = [...dokumenUnik.values()];
+
+                        for (let i = 0; i < daftarDokumen.length; i += 400) {
+                            const batch = db.batch();
+
+                            daftarDokumen.slice(i, i + 400).forEach(doc => {
+                                batch.update(doc.ref, {
+                                    jatuhTempo: "27"
+                                });
+                            });
+
+                            await batch.commit();
+                        }
+
+                        totalDiubah += daftarDokumen.length;
+
+                        console.log(
+                            namaKoleksi + ": " + daftarDokumen.length + " dokumen diperbaiki."
+                        );
+                    }
+
+                    alert(
+                        "Berhasil! Total " + totalDiubah +
+                        " dokumen telah diperbaiki dari tanggal 20 menjadi 27."
+                    );
+
+                } catch (error) {
+                    console.error("Kesalahan migrasi:", error);
+                    alert("Migrasi gagal: " + error.message);
+                }
+            }
+
+
         const PAKET_LIST = [
             { id: 1, nama: "10 Mbps", harga: 100000 },
             { id: 2, nama: "20 Mbps", harga: 150000 },
@@ -33,6 +106,8 @@ const { useState, useEffect, useMemo } = React;
             const [activeTab, setActiveTab] = useState("dashboard"); // dashboard, pelanggan, pengeluaran
                 const [bulanAktif, setBulanAktif] = useState("Desember 2026");
             const [filterJatuhTempo, setFilterJatuhTempo] = useState("semua");
+            const [editTempoId, setEditTempoId] = useState(null);
+            const [editTempoValue, setEditTempoValue] = useState("5");
             const [pelanggan, setPelanggan] = useState([]);
             const [searchPelanggan, setSearchPelanggan] = useState("");
             const [pengeluaran, setPengeluaran] = useState([]);
@@ -234,59 +309,34 @@ const { useState, useEffect, useMemo } = React;
                 // Mengikuti tanggal kalender perangkat
                 // ======================================================
 
-                const isTagihanTerlambat = (pelanggan) => {
-                    // Jika sudah lunas, kartu tidak boleh berwarna merah
-                    if (pelanggan.lunas) return false;
+                const getStatusJatuhTempo = (pelanggan) => {
+                    // Tagihan lunas tidak perlu diberi penanda pengingat atau terlambat
+                    if (pelanggan.lunas) return "normal";
 
                     const daftarBulan = [
-                        "Januari",
-                        "Februari",
-                        "Maret",
-                        "April",
-                        "Mei",
-                        "Juni",
-                        "Juli",
-                        "Agustus",
-                        "September",
-                        "Oktober",
-                        "November",
-                        "Desember"
+                        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+                        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
                     ];
-
                     const [namaBulan, tahun] = bulanAktif.split(" ");
                     const nomorBulan = daftarBulan.indexOf(namaBulan);
-
-                    if (nomorBulan === -1) return false;
+                    if (nomorBulan === -1) return "normal";
 
                     const tanggalTempo = Number(pelanggan.jatuhTempo || 10);
+                    if (!Number.isFinite(tanggalTempo) || tanggalTempo < 1) return "normal";
 
-                    if (!Number.isFinite(tanggalTempo) || tanggalTempo < 1) {
-                        return false;
-                    }
-
-                    // Batasi tanggal sesuai jumlah hari dalam bulan terpilih
-                    const hariTerakhir = new Date(
-                        Number(tahun),
-                        nomorBulan + 1,
-                        0
-                    ).getDate();
-
+                    const hariTerakhir = new Date(Number(tahun), nomorBulan + 1, 0).getDate();
                     const tanggalValid = Math.min(tanggalTempo, hariTerakhir);
-
-                    const tanggalJatuhTempo = new Date(
-                        Number(tahun),
-                        nomorBulan,
-                        tanggalValid
-                    );
-
+                    const tanggalJatuhTempo = new Date(Number(tahun), nomorBulan, tanggalValid);
                     const hariIni = new Date(tanggalSekarang);
-
-                    // Abaikan jam, menit, dan detik
                     tanggalJatuhTempo.setHours(0, 0, 0, 0);
                     hariIni.setHours(0, 0, 0, 0);
 
-                    // Merah hanya jika tanggal jatuh tempo sudah terlewati
-                    return tanggalJatuhTempo < hariIni;
+                    const selisihHari = Math.round(
+                        (tanggalJatuhTempo.getTime() - hariIni.getTime()) / 86400000
+                    );
+                    if (selisihHari < 0) return "terlambat";
+                    if (selisihHari <= 3) return "pengingat";
+                    return "normal";
                 };
 
             // Kalkulasi Keuangan
@@ -320,10 +370,12 @@ const { useState, useEffect, useMemo } = React;
             const pelangganTerfilter = useMemo(() => {
                 let hasil = [...pelangganTersaring];
 
-                // Filter berdasarkan tanggal jatuh tempo
+                // Semua Tanggal menampilkan seluruh pelanggan, termasuk yang sudah lunas.
+                // Pilihan tanggal tertentu menampilkan tagihan belum lunas sampai tanggal tersebut.
                 if (filterJatuhTempo !== "semua") {
-                    hasil = hasil.filter(
-                        p => Number(p.jatuhTempo || 10) === Number(filterJatuhTempo)
+                    const batasTanggal = Number(filterJatuhTempo);
+                    hasil = hasil.filter(p =>
+                        !p.lunas && Number(p.jatuhTempo || 10) <= batasTanggal
                     );
                 }
 
@@ -338,6 +390,54 @@ const { useState, useEffect, useMemo } = React;
 
                 return hasil;
             }, [pelangganTersaring, filterJatuhTempo]);
+
+            // Ubah jatuh tempo pada profil, seluruh tagihan bulanan, dan data legacy terkait.
+            // Hanya field jatuhTempo yang diperbarui; nominal dan riwayat lunas tetap aman.
+            const handleUbahJatuhTempo = async (item) => {
+                const tanggalBaru = String(editTempoValue);
+                if (!["5", "10", "15", "27"].includes(tanggalBaru)) {
+                    alert("Pilih tanggal jatuh tempo yang tersedia: 5, 10, 15, atau 27.");
+                    return;
+                }
+                if (!db || !item.id) return;
+                if (tanggalBaru === String(item.jatuhTempo)) {
+                    setEditTempoId(null);
+                    return;
+                }
+
+                const yakin = window.confirm(
+                    `Ubah jatuh tempo ${item.nama} menjadi tanggal ${tanggalBaru}? Perubahan berlaku untuk seluruh tagihan pelanggan ini.`
+                );
+                if (!yakin) return;
+
+                try {
+                    const refsUntukDiubah = [db.collection("customerProfiles").doc(item.id)];
+                    const billsSnap = await db.collection("customerBills")
+                        .where("customerId", "==", item.id).get();
+                    billsSnap.docs.forEach(doc => refsUntukDiubah.push(doc.ref));
+
+                    // Sinkronkan juga data lama agar migrasi legacy tidak mengembalikan nilai sebelumnya.
+                    const legacySnap = await db.collection("customers").get();
+                    legacySnap.docs.forEach(doc => {
+                        if (getCustomerId(doc.data()) === item.id) refsUntukDiubah.push(doc.ref);
+                    });
+
+                    // Firestore membatasi maksimal 500 operasi per batch; gunakan 400 agar aman.
+                    for (let i = 0; i < refsUntukDiubah.length; i += 400) {
+                        const batch = db.batch();
+                        refsUntukDiubah.slice(i, i + 400).forEach(ref => {
+                            batch.update(ref, { jatuhTempo: tanggalBaru });
+                        });
+                        await batch.commit();
+                    }
+
+                    setEditTempoId(null);
+                    alert(`Jatuh tempo ${item.nama} berhasil diubah menjadi tanggal ${tanggalBaru}.`);
+                } catch (error) {
+                    console.error("Gagal mengubah jatuh tempo:", error);
+                    alert("Gagal mengubah jatuh tempo: " + error.message);
+                }
+            };
 
             // Toggle status lunas hanya pada tagihan bulan yang sedang dipilih.
             const handleToggleLunas = async (item) => {
@@ -448,7 +548,7 @@ const { useState, useEffect, useMemo } = React;
 
             // Kirim WhatsApp Nota
             const kirimNotaWA = (p) => {
-                const text = `*PEMBUKUAN TAGIHAN INTERNET (RT/RW NET)*\n----------------------------------\nPelanggan: *${p.nama}*\nAlamat: ${p.alamat}\nTagihan Bulan: *${bulanAktif}*\nTotal: *${formatRp(p.nominal)}*\nStatus: *${p.lunas ? "SUDAH LUNAS (TERIMA KASIH)" : "BELUM LUNAS (Jatuh Tempo tgl " + p.jatuhTempo + ")"}*\n----------------------------------\n_Harap transfer atau bayar ke teknisi terkait._`;
+                const text = `*PEMBUKUAN TAGIHAN INTERNET (RT/RW NET)*\n----------------------------------\nPelanggan: *${p.nama}*\nAlamat: ${p.alamat}\nTagihan Bulan: *${bulanAktif}*\nTotal: *${formatRp(p.nominal)}*\nStatus: *${p.lunas ? "SUDAH LUNAS (TERIMA KASIH)" : "BELUM LUNAS (Jatuh Tempo tgl " + p.jatuhTempo + ")"}*\n----------------------------------\n_Harap Melakukan Pembayaran melalui E-Walet:Dana 0821734._`;
                 const url = `https://api.whatsapp.com/send?phone=${p.noHp ? p.noHp.replace(/^0/, '62') : ''}&text=${encodeURIComponent(text)}`;
                 window.open(url, '_blank');
             };
@@ -641,79 +741,62 @@ const handleDownloadPDF = () => {
                         </div>
                     </div>
 
-                    {/* Pilih Bulan */}
-                   {/* Pilih Bulan */}
-                  {/* PILIH BULAN AKTIF */}
-                    <div className="bg-slate-950 px-4 py-2 border-b border-slate-800 text-xs">
-                        <div className="flex items-center justify-between">
-                            <span className="text-slate-400 font-medium">
-                                Bulan Aktif:
-                            </span>
 
-                            <select
-                                value={bulanAktif}
-                                onChange={(e) => setBulanAktif(e.target.value)}
-                                className="bg-slate-900 text-blue-400 font-semibold border border-slate-700 rounded-lg px-2.5 py-1 focus:outline-none"
-                            >
-                                <option value="Desember 2026">Desember 2026</option>
-                                <option value="Januari 2027">Januari 2027</option>
-                                <option value="Februari 2027">Februari 2027</option>
-                                <option value="Maret 2027">Maret 2027</option>
-                                <option value="April 2027">April 2027</option>
-                                <option value="Mei 2027">Mei 2027</option>
-                                <option value="Juni 2027">Juni 2027</option>
-                                <option value="Juli 2027">Juli 2027</option>
-                                <option value="Agustus 2027">Agustus 2027</option>
-                                <option value="September 2027">September 2027</option>
-                                <option value="Oktober 2027">Oktober 2027</option>
-                                <option value="November 2027">November 2027</option>
-                                <option value="Desember 2027">Desember 2027</option>
-                            </select>
-                        </div>
+{/* PILIH BULAN AKTIF */}
+<div className="bg-slate-950 px-4 py-2 border-b border-slate-800 space-y-2 text-xs">
 
-                        {/* FILTER JATUH TEMPO */}
-                        <div className="mt-3 bg-slate-900/80 border border-purple-500/20 rounded-xl p-3">
+    {/* Pilihan Periode Bulanan */}
+    <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-400 font-medium shrink-0">
+            Bulan Aktif:
+        </span>
 
-                            <div className="flex items-center justify-between mb-2">
-                                <div className="flex items-center space-x-2">
-                                    <i className="fas fa-calendar-alt text-purple-400"></i>
-                                    <span className="text-slate-200 font-semibold">
-                                        Cek Jatuh Tempo
-                                    </span>
-                                </div>
+        <select
+            value={bulanAktif}
+            onChange={(e) => setBulanAktif(e.target.value)}
+            className="w-1/2 max-w-[190px] bg-slate-900 text-blue-400 font-semibold border border-slate-700 rounded-lg px-2.5 py-1.5 focus:outline-none"
+        >
+            <option value="Desember 2026">Desember 2026</option>
+            <option value="Januari 2027">Januari 2027</option>
+            <option value="Februari 2027">Februari 2027</option>
+            <option value="Maret 2027">Maret 2027</option>
+            <option value="April 2027">April 2027</option>
+            <option value="Mei 2027">Mei 2027</option>
+            <option value="Juni 2027">Juni 2027</option>
+            <option value="Juli 2027">Juli 2027</option>
+            <option value="Agustus 2027">Agustus 2027</option>
+            <option value="September 2027">September 2027</option>
+            <option value="Oktober 2027">Oktober 2027</option>
+            <option value="November 2027">November 2027</option>
+            <option value="Desember 2027">Desember 2027</option>
+        </select>
+    </div>
 
-                                <span className="text-[10px] text-purple-300">
-                                    {filterJatuhTempo === "semua"
-                                        ? "Semua Pelanggan"
-                                        : `Tanggal ${filterJatuhTempo}`}
-                                </span>
-                            </div>
+    {/* FILTER JATUH TEMPO - KHUSUS HALAMAN TAGIHAN */}
+    {activeTab === "pelanggan" && (
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800">
+            <span className="text-slate-400 font-medium shrink-0 flex items-center gap-2">
+                <i className="fas fa-calendar-alt text-purple-400"></i>
+                Cek Jatuh Tempo:
+            </span>
 
-                            <select
-                                value={filterJatuhTempo}
-                                onChange={(e) => setFilterJatuhTempo(e.target.value)}
-                                className="w-full bg-slate-800 text-purple-300 font-semibold border border-slate-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-purple-500"
-                            >
-                                <option value="semua">
-                                    Semua Tanggal Jatuh Tempo
-                                </option>
+            <select
+                value={filterJatuhTempo}
+                onChange={(e) => setFilterJatuhTempo(e.target.value)}
+                className="w-1/2 max-w-[190px] bg-slate-900 text-purple-300 font-semibold border border-slate-700 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-purple-500"
+            >
+                <option value="semua">Semua Tanggal</option>
 
-                                {Array.from({ length: 31 }, (_, i) => i + 1).map(tanggal => (
-                                    <option key={tanggal} value={String(tanggal)}>
-                                        Tanggal {tanggal}
-                                    </option>
-                                ))}
-                            </select>
-
-                            <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                                Pilih tanggal untuk menampilkan pelanggan dengan
-                                tanggal jatuh tempo yang sama. Pilih semua untuk
-                                menampilkan seluruh pelanggan berdasarkan urutan jatuh tempo.
-                            </p>
-
-                        </div>
-                    </div>
-
+                {[5, 10, 15, 27].map(tanggal => (
+                    <option key={tanggal} value={String(tanggal)}>
+                        Tanggal {tanggal}
+                    </option>
+                ))}
+            </select>
+        </div>
+    )}
+</div>
+                
                     {/* Body Content */}
                     <div className="flex-1 overflow-y-auto hide-scrollbar p-4 space-y-4">
                         {activeTab === "dashboard" && (
@@ -861,16 +944,18 @@ const handleDownloadPDF = () => {
                                             ? `Belum ada tagihan di bulan ${bulanAktif}. Profil pelanggan tetap tersimpan untuk bulan berikutnya.`
                                             : pelangganTersaring.length === 0
                                                 ? `Pelanggan "${searchPelanggan}" tidak ditemukan pada bulan ${bulanAktif}.`
-                                                : `Tidak ada pelanggan dengan jatuh tempo tanggal ${filterJatuhTempo} pada bulan ${bulanAktif}.`}
+                                                : `Tidak ada tagihan belum lunas dengan jatuh tempo sampai tanggal ${filterJatuhTempo} pada bulan ${bulanAktif}.`}
                                     </div>
                                 ) : (
                                     pelangganTerfilter.map(p => (
                                         <div
                                                 key={p.billId}
                                                 className={`rounded-xl p-3.5 space-y-2 border transition-all duration-300 ${
-                                                    isTagihanTerlambat(p)
+                                                    getStatusJatuhTempo(p) === "terlambat"
                                                         ? "bg-gradient-to-br from-rose-950/70 to-red-950/50 border-rose-700/60"
-                                                        : "bg-slate-800/80 border-slate-700/60"
+                                                        : getStatusJatuhTempo(p) === "pengingat"
+                                                            ? "bg-gradient-to-br from-amber-950/70 to-yellow-950/50 border-amber-600/60"
+                                                            : "bg-slate-800/80 border-slate-700/60"
                                                 }`}
                                             >
                                             <div className="flex justify-between items-start">
@@ -883,6 +968,42 @@ const handleDownloadPDF = () => {
                                                     <div className="font-extrabold text-blue-400 text-sm">{formatRp(p.nominal)}</div>
                                                     <div className="text-[10px] text-slate-400">Jatuh Tempo: Tgl {p.jatuhTempo}</div>
                                                 </div>
+                                            </div>
+
+                                            <div className="flex justify-end">
+                                                {editTempoId === p.id ? (
+                                                    <div className="flex items-center gap-2 w-full">
+                                                        <select
+                                                            value={editTempoValue}
+                                                            onChange={e => setEditTempoValue(e.target.value)}
+                                                            className="flex-1 min-w-0 bg-slate-900 text-slate-200 text-xs border border-slate-600 rounded-lg px-2 py-1.5"
+                                                        >
+                                                            <option value="5">Tanggal 5</option>
+                                                            <option value="10">Tanggal 10</option>
+                                                            <option value="15">Tanggal 15</option>
+                                                            <option value="27">Tanggal 27</option>
+                                                        </select>
+                                                        <button
+                                                            onClick={() => handleUbahJatuhTempo(p)}
+                                                            className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5"
+                                                        >Simpan</button>
+                                                        <button
+                                                            onClick={() => setEditTempoId(null)}
+                                                            className="text-xs text-slate-300 bg-slate-700 hover:bg-slate-600 rounded-lg px-3 py-1.5"
+                                                        >Batal</button>
+                                                    </div>
+                                                ) : (
+                                                    <button
+                                                        onClick={() => {
+                                                            setEditTempoId(p.id);
+                                                            setEditTempoValue(String(p.jatuhTempo || "10"));
+                                                        }}
+                                                        className="text-[11px] text-purple-300 hover:text-purple-200 flex items-center gap-1"
+                                                    >
+                                                        <i className="fas fa-edit"></i>
+                                                        Ubah Jatuh Tempo
+                                                    </button>
+                                                )}
                                             </div>
 
                                             <div className="flex items-center justify-between pt-2 border-t border-slate-700/60">
@@ -1179,7 +1300,7 @@ const handleDownloadPDF = () => {
                                                 <option value="5">Tgl 5</option>
                                                 <option value="10">Tgl 10</option>
                                                 <option value="15">Tgl 15</option>
-                                                <option value="20">Tgl 27</option>
+                                                <option value="27">Tgl 27</option>
                                             </select>
                                         </div>
                                         <div>
@@ -1268,5 +1389,6 @@ const handleDownloadPDF = () => {
             );
         }
 
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<App />);
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
